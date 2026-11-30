@@ -1,6 +1,6 @@
 # project-history — 스크립트 인터페이스
 
-기존 명령 규약이다. 구현·상세화 상태는 [전체 계획](../plan/README.md), 누락·모순은 [설계 결정 관리](../plan/decisions.md)를 참고한다. 사용자 결정 전에는 충돌하는 규약을 임의로 선택하지 않는다.
+기존 명령 규약이다. 구현·상세화 상태는 [전체 계획](../plan/README.md), 누락·모순은 [설계 결정 관리](../plan/decisions.md)를 참고한다. 기존 확정안은 유지하고 명확한 세부 계약은 사용자 위임 범위에서 결정한다.
 
 `packages/core`가 제공하는 실행 파일. 사용자용 CLI가 아니라 **스킬과 훅이 호출하는 내부 도구**다. 사람이 배우는 대상이 아니므로 일관성과 기계 가독성을 최우선으로 한다.
 
@@ -13,6 +13,7 @@
 
 **출력**
 - 데이터를 반환하는 명령은 stdout에 **JSON 한 객체**. 사람이 읽는 마크다운을 반환하는 명령(`show`, `template`, `draft show`)만 예외이며 `--json`으로 구조화 출력 가능.
+- `local show`는 JSON 기본 출력 규약을 따른다. 대상 정보와 내용을 한 객체로 반환하며 초안의 Markdown 본문도 JSON 문자열로 담는다(Q08l).
 - 진단·로그는 stderr. stdout은 절대 오염하지 않는다.
 - 훅 진입점(`hook *`)은 Claude Code와 Codex의 입력을 호스트별 adapter에서 공통 내부 이벤트로 정규화한다. 명령 계열은 공유하되 stdin·matcher·출력·종료 의미가 같다고 가정하지 않고 호스트별 응답으로 변환한다(아래 6절).
 
@@ -29,18 +30,19 @@
 
 **설정 해석**
 - `.history.yml`을 cwd에서 상위로 탐색한다. 없으면 도움말·버전, `init check/create/config`, `doctor`, `local list/show/discard`만 허용한다. 이 로컬 상태 명령은 현재 Git 저장소·origin·GitHub 인증도 요구하지 않는다(Q06g·Q08j). 다른 명령은 exit 1 + hint `run init`이다(Q06c).
-- 설정이 있으면 필수 `history_repo`·`language`, 허용 키, 타입과 enum을 검증한다. 미지 키와 제거된 `review`를 포함한 스키마 오류는 exit 2다(Q06a/b/d).
+- 설정이 있으면 `local list/show/discard`를 제외한 설정 사용 명령에서 필수 `history_repo`·`language`, 허용 키, 타입과 enum을 검증한다(Q08r). `local reconnect`는 이 예외에 포함하지 않는다(Q08t). 미지 키와 제거된 `review`를 포함한 스키마 오류는 exit 2다(Q06a/b/d).
 - `language`는 `Intl.getCanonicalLocales`가 수락하는 BCP 47 태그이며 기본값·자동 감지가 없다. `watch`는 저장소 루트 기준 `/` glob 배열이고 생략 시 저장소 전체다. 세부 문법은 제품 설계 9절을 따른다(Q06d/e).
 - 데이터 루트: `$PROJECT_HISTORY_HOME` 또는 운영체제별 사용자 데이터 디렉터리: macOS `~/Library/Application Support/project-history`, Linux·WSL2 `$XDG_DATA_HOME/project-history`(미설정 시 `~/.local/share/project-history`), Windows `%LOCALAPPDATA%\project-history` (Q08a).
 - 현재 코드 저장소: `git remote get-url origin`에서 `<org>/<repo>`.
 - 로컬 초안·skip의 저장소 키는 `git rev-parse --git-common-dir`의 정규화된 실제 절대 경로를 UTF-8로 인코딩한 SHA-256 해시다. 브랜치 키는 전체 브랜치 ref의 UTF-8 SHA-256 해시다. 같은 저장소의 worktree는 상태를 공유하고 별도 clone은 분리한다(Q08b).
+- 저장 파일·메타데이터·native 경로 정규화의 상세 계약은 [로컬 상태 저장·경로 계약](local-state-storage.md)의 Q08v/w를 따른다. 초안의 Markdown은 로컬 JSON의 `content`에 저장하며 원격 엔트리 형식은 유지한다.
 - 초안·skip의 메타데이터에 원래 전체 브랜치 ref를 함께 보존해 브랜치 삭제·이름 변경 후에도 로컬 상태 목록에 표시한다(Q08i).
-- 초안·skip 최초 저장 시 이전 경로를 나중에 지정할 수 있도록 Git 공용 디렉터리의 정규화된 실제 경로를 로컬 메타데이터에 기록한다. 저장소를 옮긴 뒤에는 사용자 명시 요청에 한해 이전 키의 상태를 새 키로 복사하고 원본을 보존한다. 대상 상태가 있으면 덮어쓰지 않는다(Q08c). 재연결 명령 이름·결과 형식은 후속 확정한다.
+- 초안·skip 최초 저장 시 이전 경로를 나중에 지정할 수 있도록 Git 공용 디렉터리의 정규화된 실제 경로를 로컬 메타데이터에 기록한다. 저장소를 옮긴 뒤에는 사용자 명시 요청에 한해 이전 키의 상태를 새 키로 복사하고 원본을 보존한다. 대상 상태가 있으면 덮어쓰지 않는다(Q08c). 재연결 명령·결과 형식은 7절의 Q08t/u를 따른다.
 - 브랜치 이름이 바뀌면 새 브랜치 키에서 빈 상태로 시작한다. 사용자가 이전 브랜치명을 명시한 경우에만 같은 로컬 저장소의 초안·skip을 새 브랜치 키로 복사한다. 원본은 보존하고 대상 상태가 있으면 덮어쓰지 않는다(Q08d).
 - detached HEAD에서는 현재 브랜치 ref가 없으므로 브랜치 키를 만들지 않는다. 현재 체크아웃의 초안·skip 등 브랜치 상태 쓰기와 훅의 해당 자동 쓰기는 실행하지 않고 브랜치 전환을 안내한다. 조회 및 명시적 브랜치·PR 대상의 `bundle`은 허용하며 HEAD SHA를 임시 키로 사용하지 않는다(Q08e). 명령별 오류·훅 출력은 후속 확정한다.
-- 브랜치 삭제·이름 변경·저장소 이동·기간 경과·stale skip만으로 로컬 초안·skip을 삭제하지 않는다. 사용자가 대상과 내용을 확인한 뒤 명시적으로 정리한다(Q08g). 원격 저장 성공 후 연결 초안·번들 삭제는 Q09e를 따른다. 정리 명령과 미리보기 출력은 후속 확정한다.
+- 브랜치 삭제·이름 변경·저장소 이동·기간 경과·stale skip만으로 로컬 초안·skip을 삭제하지 않는다. 사용자가 대상과 내용을 확인한 뒤 명시적으로 정리한다(Q08g). 원격 저장 성공 후 연결 초안·번들 삭제는 Q09e를 따른다. 정리 명령·성공 응답·미리보기는 7절과 Q06f를 따른다.
 - 같은 브랜치에서 초안과 skip은 공존하지 않는다. skip이 있으면 stale 상태라도 `skip --clear` 전의 `draft write`를 거부하고, 초안이 하나라도 있으면 모두 처리하기 전의 skip 표시를 거부한다. 충돌 시 기존 상태를 자동 삭제하지 않는다(Q08h).
-- 로컬 상태 정리는 `local list/show/discard`로 현재 브랜치 밖의 저장소·브랜치까지 목록화하고 초안 본문 또는 skip 이유·스냅샷을 조회한 뒤, 로컬 저장소·브랜치 키와 단일 초안 ID 또는 skip을 지정해 삭제한다(Q08i/j). 설정 없이 접근할 수 있으며(Q06g), 정확한 출력·오류 형식은 후속 확정한다.
+- 로컬 상태 정리는 `local list/show/discard`로 현재 브랜치 밖의 저장소·브랜치까지 목록화하고 초안 본문 또는 skip 이유·스냅샷을 조회한 뒤, 로컬 저장소·브랜치 키와 단일 초안 ID 또는 skip을 지정해 삭제한다(Q08i/j). 설정 없이 접근할 수 있으며(Q06g), 성공 응답 구조는 7절의 Q08m 계약을 따른다. 나머지 오류 세부는 후속 확정한다.
 
 **동시성**
 - 캐시 clone에 쓰는 명령(`flush`, `ask-comment`, `sync`)은 저장소별 파일 락을 잡는다.
@@ -49,7 +51,7 @@
 **공통 플래그**
 `--cwd <dir>` · `--json` · `--verbose` · `--dry-run` (쓰기 명령)
 
-`--dry-run`은 `bundle`, `draft write/discard`, `skip`, `flush`, `entry set-status`, `ask-comment`, `sync`, `init create/config`, `index rebuild`, `local discard`에만 허용한다. 설정·기존 파일과 캐시·Git·GitHub의 읽기 전용 조회는 수행할 수 있지만 디렉터리, 캐시, 인덱스, 번들, 초안, 설정, 로그, 락, 임시 파일을 만들거나 수정하지 않는다. Git 조회의 선택적 인덱스 갱신도 비활성화한다. `clone/fetch/pull/rebase/commit/branch/checkout/push`, 저장소·PR·댓글 생성과 다른 원격 변경도 실행하지 않는다. 성공 결과는 `dry_run`, `command`, `would_change[{scope,action,target}]`, `unverified[]`로 구성하며 만들지 않은 commit id·URL을 반환하지 않는다. 읽기 전용 명령과 `hook *`에 이 플래그를 주면 exit 2다(Q06f).
+`--dry-run`은 `bundle`, `draft write/discard`, `skip`, `flush`, `entry set-status`, `ask-comment`, `sync`, `init create/config`, `index rebuild`, `local discard`, `local reconnect repo/branch`에만 허용한다. 설정·기존 파일과 캐시·Git·GitHub의 읽기 전용 조회는 수행할 수 있지만 디렉터리, 캐시, 인덱스, 번들, 초안, 설정, 로그, 락, 임시 파일을 만들거나 수정하지 않는다. Git 조회의 선택적 인덱스 갱신도 비활성화한다. `clone/fetch/pull/rebase/commit/branch/checkout/push`, 저장소·PR·댓글 생성과 다른 원격 변경도 실행하지 않는다. 성공 결과는 `dry_run`, `command`, `would_change[{scope,action,target}]`, `unverified[]`로 구성하며 만들지 않은 commit id·URL을 반환하지 않는다. 읽기 전용 명령과 `hook *`에 이 플래그를 주면 exit 2다(Q06f).
 
 ---
 
@@ -79,7 +81,7 @@
   "sections": {
     "draft": true,
     "transcript": {"sessions": 2, "chars": 8400},
-    "issues": [{"number": 88, "title": "..."}],
+    "issues": [{"number": 88, "title": "...", "repo": "org/api", "url": "https://github.com/org/api/issues/88", "discovered_via": ["pr_body"]}],
     "pr_body": true,
     "reviews": 5,
     "diff_files": 14
@@ -246,13 +248,102 @@ UserPromptSubmit. 마지막 넛지 이후 실질 diff 발생(`git diff --stat` �
 
 ## 7. 내부·유지보수 명령 (스킬 비노출)
 
-- `local list` — 저장된 로컬 초안·skip을 원래 저장소 경로·키, 브랜치 ref·키, 초안 ID 또는 skip으로 목록화한다.
-- `local show --repo-key <hash> --branch-key <hash> (--id <id> | --skip)` — 선택한 초안 본문 또는 skip 이유·스냅샷을 조회한다.
-- `local discard --repo-key <hash> --branch-key <hash> (--id <id> | --skip) [--dry-run]` — 지정한 초안 하나 또는 skip 하나만 삭제한다. `--dry-run`은 대상만 보고한다. 설정·현재 Git 저장소 없이도 실행한다(Q06g·Q08i/j). 정확한 결과·오류 객체는 후속 확정한다.
+- `local list` — 저장된 로컬 초안·skip을 원래 저장소 경로·키, 브랜치 ref·키, 초안 ID 또는 skip으로 목록화해 `{ "items": [...], "warnings": [...] }`를 반환한다(Q08m/o). 일부 파일이 손상되면 정상 항목과 경고를 반환한다. 전체 목록 실패는 Q08p를 따른다.
+- `local show --repo-key <hash> --branch-key <hash> (--id <id> | --skip)` — 선택한 대상의 식별 정보와 초안 본문 또는 skip 이유·스냅샷을 `{ "item": {...}, "content": ... }`로 반환한다(Q08l/m). JSON 출력을 위해 `--json`을 요구하지 않는다. 대상 부재는 Q08n, 손상·읽기 실패 등 로컬 진단은 Q08r을 따른다.
+- `local discard --repo-key <hash> --branch-key <hash> (--id <id> | --skip) [--force] [--dry-run]` — 지정한 초안 하나 또는 skip 하나만 삭제하고 실제 삭제 성공 시 `{ "discarded": {...} }`를 반환한다(Q08m). `--dry-run`은 Q06f의 공통 미리보기 응답으로 대상만 보고한다. 설정·현재 Git 저장소 없이도 실행한다(Q06g·Q08i/j). 로컬 입력 검증·진단은 Q08r, 손상 대상의 명시적 강제 삭제는 Q08s를 따른다.
+- `local discard`의 지정 대상이 없으면 상태 변경 없이 exit 1을 반환한다(Q08k). 공통 오류 규약에 따라 stderr의 `error`로 대상 부재를 알리고 `hint`로 `local list` 재조회를 안내한다. 이미 삭제한 대상에 대한 재실행도 성공으로 처리하지 않으며 `--dry-run`에도 같은 규칙을 적용한다. 로컬 오류 코드는 Q08r을 따른다.
+- `local reconnect repo --from-path <old-common-dir> [--dry-run]` — 지정한 이전 Git 공용 디렉터리 경로의 모든 브랜치 초안·skip을 현재 로컬 저장소 키로 복사한다. 원본은 보존한다(Q08c/t).
+- `local reconnect branch --from <old-branch> [--dry-run]` — 같은 로컬 저장소의 이전 브랜치 초안·skip을 현재 체크아웃한 브랜치 키로 복사한다. 원본은 보존한다(Q08d/t).
 - `index rebuild` — 인덱스만 재생성
 - `migrate --to <schema>` — 저장소 전체 일괄 마이그레이션, `history.yml`의 `schema` 갱신
 - `cache clear [--repo]` — 캐시 삭제. 초안·skip은 삭제하지 않으며 별도 대상별 조회·정리 흐름을 사용한다(Q08g/i)
 - `doctor` — gh, git, 설정, 캐시, 권한 점검
+
+`local show`의 지정 대상이 없으면 exit 1을 반환한다(Q08n). 공통 오류 규약에 따라 stderr의 `error`로 대상 부재를 알리고 `hint`로 `local list` 재조회를 안내한다. `{item: null, content: null}`인 성공 응답은 반환하지 않으며 로컬 상태를 변경하지 않는다. 손상·읽기 실패 등 로컬 조회 오류는 Q08r을 따른다.
+
+### 로컬 상태 성공 응답 구조 (Q08m)
+
+에이전트·스크립트가 stdout의 JSON 한 객체를 해석하는 내부 CLI 계약이다. `items`의 각 원소, `item`, `discarded`는 같은 대상 식별 구조를 사용한다.
+
+| 필드 | 값 |
+|---|---|
+| `repo_key` | 로컬 저장소 키: 64자리 소문자 16진수 SHA-256 |
+| `repo_path` | 메타데이터에 보존한 원래 Git 공용 디렉터리의 정규화된 실제 절대 경로 |
+| `branch_key` | 브랜치 키: 64자리 소문자 16진수 SHA-256 |
+| `branch_ref` | 메타데이터에 보존한 전체 브랜치 ref(`refs/heads/...`) |
+| `kind` | `draft` 또는 `skip` |
+| `id` | `kind: draft`인 경우 초안 ID. `kind: skip`이면 필드를 생략 |
+
+- `local list`의 `items`에는 대상 식별 정보만 담는다. 저장된 대상이 없고 경고도 없으면 `{ "items": [], "warnings": [] }`다(Q08o).
+- `local show`의 `content`는 초안이면 Markdown 본문 문자열, skip이면 이유 `reason`과 저장된 스냅샷 `snapshot`을 담은 객체다. 스냅샷 값의 상세 표현·계산 계약은 Q09에서 정한다.
+- 실제 삭제 성공의 `discarded`에는 삭제한 단일 대상의 식별 정보를 담는다. 본문은 포함하지 않는다. 대상 부재 오류는 Q08k를 따른다. `--force`의 응답 확장과 손상된 메타데이터의 필드 생략은 Q08s를 따른다.
+- `local discard --dry-run`은 `dry_run`, `command`, `would_change`, `unverified`를 사용하는 Q06f 공통 규약을 따른다. 실제 삭제 성공을 뜻하는 `discarded`·`forced`는 반환하지 않는다. `--force` 병용 시의 의도 표시는 Q08s를 따른다.
+- Q08o: `local list`에서 일부 로컬 상태 파일이 손상되면 정상 항목만 `items`에 담고 exit 0으로 반환한다. 같은 JSON 객체의 `warnings`에 손상된 파일의 식별 가능한 경로·대상 정보와 손상 사유를 담는다. 손상이 없으면 `warnings: []`다. 손상된 내용을 추측해 정상 항목으로 만들거나 파일을 자동 복구·삭제하지 않는다.
+- Q08p: 모든 상태 파일이 손상돼 정상 항목을 하나도 얻지 못하거나 상태 디렉터리를 읽을 수 없으면 `local list`는 exit 1을 반환한다. 공통 오류 규약에 따라 stderr의 `error`로 실패 사유를 알리고 `hint`로 손상 파일·접근 권한 점검을 안내한다. 빈 목록·경고를 담은 성공 응답은 반환하지 않는다. 정상 조회로 확인한 빈 목록은 exit 0이며 일부 손상 중 정상 항목을 얻은 경우는 Q08o를 따른다. 실패 시 자동 복구·삭제하지 않는다.
+- 조회 대상 부재는 Q08n, 정렬·입력 검증·진단은 Q08q/r을 따른다. 손상 파일 강제 삭제는 Q08s를 따른다.
+
+### 로컬 상태 정렬·입력 검증·진단 (Q08q/r)
+
+- `items`는 `(repo_path, branch_ref, kind, id, repo_key, branch_key)`의 오름차순으로 정렬한다. `kind`는 `draft` 다음 `skip`이며 skip의 정렬용 ID는 빈 문자열로 취급하되 응답에 ID를 추가하지 않는다. 문자열 비교는 Unicode 코드 포인트 순으로 하고 locale·대소문자 접기·자연수 정렬을 적용하지 않는다. 뒤의 키는 표시 정보가 같은 경우의 동점 해소용이다. 경로·ref의 저장값과 키 계산은 이 정렬을 위해 바꾸지 않는다.
+- `local list/show/discard`는 `.history.yml`을 탐색·검증하지 않고 데이터 루트와 저장된 상태만 사용한다. 현재 Git 저장소·원격·인증 조회를 요구하지 않는다. 데이터 루트 또는 상태 디렉터리가 아직 없으면 만들지 않는다. `list`는 실제 빈 상태로 exit 0, 지정 대상의 `show/discard`는 대상 부재로 exit 1이다. 존재하는 디렉터리의 접근 실패는 빈 상태로 취급하지 않는다.
+- 입력 검증은 상태 조회·변경 전에 한다. `--repo-key`와 `--branch-key`는 정확히 64자리 소문자 16진수여야 하며 정규화·부분 키 검색을 하지 않는다. `show/discard`는 두 키와 `--id` 또는 `--skip` 중 정확히 하나를 요구한다. 초안 ID는 Q07e–h의 형식을 따른다. 인자 누락·상충 옵션·잘못된 값은 exit 2와 stdout의 `{"errors":[{"field":"...","message":"..."}]}`를 반환한다. `field`는 `repo_key`, `branch_key`, `id`, `target` 등 해당 입력을 지목한다.
+- 저장된 메타데이터·내용을 파싱하지 못하면 `local_state_corrupt`, 검증 가능한 대상 식별 정보가 지정 키·ID와 다르면 `local_state_identity_mismatch`로 구분한다. 확인 가능한 미지원 schema는 `local_state_schema_unsupported`로 구분한다(Q08v). `local show`는 이 경우 내용을 추측하지 않고 exit 1을 반환한다. 불완전한 결정 내용이나 stale skip 자체는 파일 손상을 뜻하지 않는다.
+- 로컬 실행 오류는 stderr에 `{"code":"...","error":"...","hint":"..."}` 한 객체로 반환하고 stdout에 성공 객체를 출력하지 않는다. 경로를 식별할 수 있으면 `path`를 추가한다. `code`는 아래 표를 사용한다. 공통 오류의 `error`·`hint`는 유지하며 이 추가 필드 계약은 로컬 명령에 한정한다. 전체 목록 실패가 개별 파일 진단에서 발생한 경우 오류 객체의 `warnings`에 해당 진단 배열을 담는다.
+
+| code | 조건 |
+|---|---|
+| `local_state_not_found` | 지정한 초안 또는 skip이 없음(Q08k/n) |
+| `local_state_corrupt` | 저장된 메타데이터·내용을 파싱하지 못함 |
+| `local_state_identity_mismatch` | 검증 가능한 대상 식별 정보가 지정 키·ID와 불일치 |
+| `local_state_read_failed` | 상태 디렉터리·파일 읽기 실패 |
+| `local_state_delete_failed` | 정상적으로 식별한 대상의 삭제 실패 |
+| `local_state_invalid_target` | 관리 경로 밖 파일·디렉터리·심볼릭 링크 등 삭제할 수 없는 대상(Q08s) |
+| `local_state_schema_unsupported` | 저장된 파일의 schema를 현재 버전에서 지원하지 않음(Q08v) |
+| `local_state_path_unresolved` | 현재 Git 공용 디렉터리의 실제 경로·UTF-8 표현을 확정하지 못함(Q08w) |
+
+`local list`의 경고 객체는 `{code, path, message, target?}`다. `code`는 손상·식별 불일치·읽기 실패·미지원 schema 코드 중 해당 값을 사용하고, `path`는 해당 로컬 상태 파일의 절대 경로, `message`는 원인 설명이다. `target`은 검증 가능한 대상 식별 필드만 담으며 아무 필드도 확인할 수 없으면 생략한다. 원래 경로·브랜치 ref를 해시에서 역산하거나 현재 Git 상태로 추측하지 않는다. 경고 배열은 `(path, code)`의 코드 포인트 오름차순으로 정렬한다. 정상 항목이 있으면 개별 파일 실패는 Q08o의 부분 목록으로, 정상 항목이 없으면 Q08p의 전체 실패로 처리한다. 상태 디렉터리 자체를 읽지 못하는 경우는 Q08p의 오류다.
+
+조회·검증 과정은 자동 복구·삭제하지 않는다. 손상된 단일 대상의 강제 삭제만 Q08s의 명시적 예외를 적용하며 검증 가능한 식별 정보가 불일치하는 삭제는 거부한다.
+
+### 손상된 단일 상태의 명시적 강제 삭제 (Q08s)
+
+- 손상된 초안·skip은 기본 `local discard`에서 exit 1과 `local_state_corrupt`로 거부하고 파일을 보존한다. `hint`에는 대상 경로와 명시적 `--force` 재시도 방법을 안내한다. 실제 저장된 내용의 파싱 실패만 이 예외의 대상이며 내용 자체를 복구·수정하지 않는다.
+- `--force`는 `local discard`에만 허용한다. 저장소 키·브랜치 키와 초안 ID 또는 skip을 여전히 요구하고, 지정한 관리 경로 안의 단일 일반 파일만 삭제한다. 디렉터리·심볼릭 링크·관리 경로 밖 파일이면 exit 1과 `local_state_invalid_target`으로 거부한다. 잘못된 입력은 기존대로 exit 2다.
+- 검증 가능한 대상 정보가 요청 키·ID와 다르면 `local_state_identity_mismatch`로 거부한다. 대상 부재, 읽기·삭제 실패도 기존대로 exit 1이다. `--force`는 이 오류를 성공으로 바꾸거나 여러 파일·공유 메타데이터를 삭제하는 옵션이 아니다.
+- 확인 가능한 미지원 schema도 `local_state_schema_unsupported`로 거부하고 `--force`로 우회하지 않는다(Q08v).
+- `--force`로 실제 삭제에 성공하면 `{discarded: {...}, forced: true, path: "...", warnings: [...]}`를 반환한다. `path`는 실제 삭제한 상태 파일의 절대 경로다. `discarded`에는 요청으로 확정한 `repo_key`, `branch_key`, `kind`, 초안의 `id`와 검증 가능한 `repo_path`·`branch_ref`를 담는다. 손상 때문에 확인하지 못한 표시 필드는 이 응답에 한해 생략한다. 경로·ref를 추측하지 않는다. 손상 진단은 Q08r 구조의 `warnings`에 남기고 정상 파일에 `--force`를 사용했다면 `warnings: []`다.
+- `--dry-run --force`는 동일한 대상 검사 후 Q06f 공통 응답에 `force: true`와 `warnings`를 추가한다. `would_change`는 실제로 삭제할 단일 파일 경로를 `target`에 담는다. 파일·메타데이터·락·임시 파일을 변경하지 않으며 실제 삭제를 뜻하는 `discarded`·`forced`를 반환하지 않는다. 대상 부재·경로·식별 오류는 실제 실행과 같은 종료 코드로 반환한다.
+- 손상 파일 강제 삭제의 동시 변경 재확인·락 처리는 Q10의 공통 로컬 쓰기 계약에서 구체화한다.
+
+### 로컬 상태 재연결 (Q08t/u)
+
+두 명령은 Q08c/d의 복사 동작을 구체화하며 `--cwd`로 선택한 현재 저장소를 대상으로 한다. 유효한 `.history.yml`과 현재 Git 저장소·붙어 있는 브랜치 ref를 요구한다. 설정 없음은 Q06c의 exit 1과 init 안내, 잘못된 설정은 Q06b의 exit 2다. 설정 없이 허용하는 Q06g의 범위는 `local list/show/discard`로 유지한다. origin·GitHub 인증·네트워크는 재연결의 전제 조건이 아니며 조회·변경하지 않는다. detached HEAD에서는 Q08e에 따라 쓰기와 미리보기를 모두 exit 1로 거부하고 브랜치 전환을 안내한다.
+
+| 명령 | 원본 선택 | 복사 범위 | 충돌 검사 범위 |
+|---|---|---|---|
+| `reconnect repo` | `local list`에 표시된 원래 Git 공용 디렉터리의 저장된 절대 경로 | 원본 저장소의 모든 브랜치 초안·skip. 삭제된 브랜치의 상태도 포함 | 현재 저장소 키 아래의 전체 초안·skip |
+| `reconnect branch` | 같은 로컬 저장소의 이전 브랜치명 또는 전체 `refs/heads/...` | 원본 브랜치의 모든 초안 또는 skip | 현재 브랜치 키 아래의 초안·skip |
+
+- `repo --from-path`는 저장된 정규화 절대 경로 문자열을 그대로 받는다. 그 UTF-8 SHA-256 키와 저장된 메타데이터가 일치해야 한다. 이미 사라진 이전 경로에 `realpath`·Git 조회를 요구하지 않고 현재 경로나 원격에서 원본을 추측하지 않는다. 상대 경로·부분 경로 검색은 허용하지 않는다. 현재 경로 정규화와 과거 경로 검증은 Q08w를 따른다.
+- `branch --from`은 짧은 브랜치명을 전체 ref로 바꿔 Q08b의 키를 계산한다. Git 브랜치명 규약에 맞는 `refs/heads/...`만 대상으로 하며 커밋 SHA·tag·원격 추적 ref는 허용하지 않는다. 원본 ref가 현재 Git에 존재할 필요는 없고 저장된 메타데이터와 일치해야 한다.
+- 저장소 이동과 브랜치 이름 변경이 함께 일어난 경우 `reconnect repo` 후 `reconnect branch`를 각각 실행한다. 저장소 복사는 브랜치 ref를 바꾸지 않으며 브랜치 복사는 로컬 저장소 키를 바꾸지 않는다. 원본과 대상 키가 같은 재연결은 exit 2와 `field: source` 검증 오류다.
+- 원본에 상태가 없으면 exit 1이다. 해당 범위에 손상·읽기 실패·식별 불일치 또는 같은 브랜치의 초안·skip 공존이 있으면 일부만 복사하지 않고 전체 요청을 거부한다. 대상 범위에 상태가 하나라도 있으면 내용이 같아도 전체 요청을 거부한다. 다른 브랜치에만 상태가 있는 경우 `reconnect branch`는 실행할 수 있다. 손상된 대상도 빈 상태로 취급하지 않는다. `--force`·덮어쓰기·일부 항목 선택 옵션은 제공하지 않는다.
+- 초안 ID·Markdown 본문·PR 연결·기록 시각·skip 이유·저장된 스냅샷은 보존한다. 복사본의 로컬 저장소·브랜치 식별 메타데이터만 대상에 맞춘다. skip의 기준 스냅샷을 현재 변경으로 갱신하지 않으며 유효성은 기존 Q08f/Q09d로 판정한다. 세션 인덱스·트랜스크립트·번들·캐시·원격 기록은 재연결 복사 대상이 아니다.
+- 원본 파일과 원본 메타데이터는 항상 보존한다. 전체 원본·대상 사전 검증을 통과한 뒤 한 재연결 작업으로 복사하며 정상 처리 중 실패하면 새로 작성한 복사본만 되돌려 대상에 부분 상태를 남기지 않는다. 동시 쓰기·프로세스 중단에도 이 경계를 지킬 락·복구 방식은 Q10에서 정한다. 원본의 추후 정리는 `local list/show/discard`로 명시적으로 수행한다(Q08g/i).
+
+성공 시 stdout에 `{reconnected: {mode, from, to, copied, source_preserved: true}}` 한 객체를 반환한다. `mode`는 `repo` 또는 `branch`다. `from`·`to`는 저장소 작업이면 `repo_key`·`repo_path`, 브랜치 작업이면 여기에 `branch_key`·`branch_ref`를 추가한다. `copied`는 `[{from: <원본 item>, to: <복사본 item>}]`이며 각 item은 Q08m의 공통 식별 구조다. 배열은 복사본 item의 Q08q 순서로 정렬한다. 원본이 보존되고 대상에 상태가 생기므로 동일 명령 재실행은 기존 대상 충돌로 처리한다.
+
+오류는 Q08r의 stderr `{code, error, hint, path?}`와 exit 1을 따른다. 개별 파일 진단은 Q08r의 `warnings` 배열로 추가할 수 있다.
+
+| code | 조건 |
+|---|---|
+| `local_state_context_required` | 현재 Git 저장소·붙어 있는 브랜치를 확인할 수 없음 |
+| `local_state_source_not_found` | 지정한 원본 범위에 복사할 상태가 없음 |
+| `local_state_target_conflict` | 대상 범위에 기존 상태가 있음 |
+| `local_state_copy_failed` | 복사 중 쓰기 실패. 정상 처리에서는 새 복사본을 정리하고 원본 보존 |
+| Q08r의 손상·식별 불일치·읽기 실패 코드 | 원본·대상 상태 또는 메타데이터 검증 실패 |
+
+`--dry-run`은 같은 설정·현재 브랜치·원본·대상 검사를 읽기로 수행하고 Q06f의 공통 응답만 반환한다. `would_change`에는 작성할 대상 파일·필요한 대상 메타데이터의 예정 경로를 표시한다. 실제 복사 성공 응답인 `reconnected`는 반환하지 않으며 파일·디렉터리·메타데이터·락·임시 파일·Git 상태를 변경하지 않는다. 실제 쓰기 권한과 동시성 전제는 `unverified`로 표시한다.
 
 ---
 
