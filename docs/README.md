@@ -12,6 +12,7 @@
 |---|---|---|
 | [제품 설계](spec/project-history-design.md) | 제품 범위, 저장소, 엔트리, 검색, 훅, 기록·질의 흐름 | 문서 간 충돌과 미정의 항목을 검토해야 한다. 외부 도구 호환성 서술은 상세 계획 작성 시 근거를 재확인해야 한다. |
 | [CLI 인터페이스](spec/core-cli-interface.md) | 내부 명령의 입출력과 처리 흐름 | 구현 완료를 의미하지 않는다. |
+| [GitHub 소스 수집 계약](spec/github-source-collection.md) | 이슈 참조·실제 유형 확인, 리뷰·댓글 페이지네이션·중복 제거·출처 | Q09j/k의 세부 규약. 분량 한도·이슈 댓글 범위는 Q09l/m 답변 대기다. |
 | [history 스킬](../packages/plugin/skills/history/SKILL.md) | 에이전트의 기록 판별, 작성, 질문, 조회 규칙 | 참조하는 record.md, ask.md, init.md는 아직 없다. |
 
 ## 확정된 문서 구조
